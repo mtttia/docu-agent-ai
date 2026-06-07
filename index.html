@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Docu Agent AI — Local AI Agent for PDF OCR & Translation</title>
+    <meta name="description"
+        content="Privacy-first, offline AI document processing pipeline. High-accuracy OCR and translation powered by Ollama, glm-ocr, and gemma4. Your documents never leave your machine." />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;600;700;800&display=swap"
+        rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        space: { 950: '#060912', 900: '#0B0F19', 800: '#111827', 700: '#1a2235' },
+                        cyan: { glow: '#00f5ff' },
+                        indigo: { glow: '#818cf8' },
+                    },
+                    fontFamily: {
+                        display: ['Syne', 'sans-serif'],
+                        mono: ['Space Mono', 'monospace'],
+                    },
+                    animation: {
+                        'pulse-slow': 'pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'float': 'float 6s ease-in-out infinite',
+                        'scan': 'scan 3s linear infinite',
+                    },
+                    keyframes: {
+                        float: { '0%, 100%': { transform: 'translateY(0px)' }, '50%': { transform: 'translateY(-10px)' } },
+                        scan: { '0%': { top: '0%' }, '100%': { top: '100%' } },
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        :root {
+            --neon-cyan: #00f5ff;
+            --neon-purple: #8b5cf6;
+            --bg-deep: #060912;
+            --bg-card: rgba(255, 255, 255, 0.03);
+            --border-subtle: rgba(255, 255, 255, 0.06);
+            --border-glow: rgba(0, 245, 255, 0.3);
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            background-color: var(--bg-deep);
+            color: #e2e8f0;
+            font-family: 'Syne', sans-serif;
+            overflow-x: hidden;
+        }
+
+        /* Grid texture */
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(0, 245, 255, 0.025) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 245, 255, 0.025) 1px, transparent 1px);
+            background-size: 60px 60px;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* Ambient glows */
+        .glow-orb-1 {
+            position: fixed;
+            top: -200px;
+            left: -200px;
+            width: 600px;
+            height: 600px;
+            background: radial-gradient(circle, rgba(0, 245, 255, 0.06) 0%, transparent 70%);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .glow-orb-2 {
+            position: fixed;
+            bottom: -200px;
+            right: -100px;
+            width: 700px;
+            height: 700px;
+            background: radial-gradient(circle, rgba(139, 92, 246, 0.07) 0%, transparent 70%);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .glass-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            backdrop-filter: blur(12px);
+            transition: border-color 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        .glass-card:hover {
+            border-color: var(--border-glow);
+            box-shadow: 0 0 30px rgba(0, 245, 255, 0.06), inset 0 0 30px rgba(0, 245, 255, 0.02);
+        }
+
+        .neon-text {
+            color: var(--neon-cyan);
+        }
+
+        .neon-purple-text {
+            color: var(--neon-purple);
+        }
+
+        .neon-btn {
+            background: transparent;
+            border: 1px solid var(--neon-cyan);
+            color: var(--neon-cyan);
+            box-shadow: 0 0 15px rgba(0, 245, 255, 0.2), inset 0 0 15px rgba(0, 245, 255, 0.03);
+            transition: all 0.3s ease;
+            font-family: 'Space Mono', monospace;
+            letter-spacing: 0.05em;
+        }
+
+        .neon-btn:hover {
+            background: rgba(0, 245, 255, 0.08);
+            box-shadow: 0 0 30px rgba(0, 245, 255, 0.4), inset 0 0 20px rgba(0, 245, 255, 0.05);
+            transform: translateY(-1px);
+        }
+
+        .neon-btn-solid {
+            background: linear-gradient(135deg, rgba(0, 245, 255, 0.15) 0%, rgba(0, 245, 255, 0.05) 100%);
+            border: 1px solid var(--neon-cyan);
+            color: var(--neon-cyan);
+            box-shadow: 0 0 20px rgba(0, 245, 255, 0.25);
+            transition: all 0.3s ease;
+            font-family: 'Space Mono', monospace;
+            letter-spacing: 0.05em;
+        }
+
+        .neon-btn-solid:hover {
+            background: linear-gradient(135deg, rgba(0, 245, 255, 0.25) 0%, rgba(0, 245, 255, 0.1) 100%);
+            box-shadow: 0 0 40px rgba(0, 245, 255, 0.5);
+            transform: translateY(-2px);
+        }
+
+        .section-label {
+            font-family: 'Space Mono', monospace;
+            font-size: 0.7rem;
+            letter-spacing: 0.2em;
+            text-transform: uppercase;
+            color: var(--neon-cyan);
+            opacity: 0.7;
+        }
+
+        /* Terminal */
+        .terminal {
+            background: #050810;
+            border: 1px solid rgba(0, 245, 255, 0.15);
+            border-radius: 12px;
+            box-shadow: 0 0 40px rgba(0, 0, 0, 0.6), 0 0 60px rgba(0, 245, 255, 0.05);
+            overflow: hidden;
+        }
+
+        .terminal-header {
+            background: rgba(255, 255, 255, 0.04);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            padding: 12px 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+
+        .dot-red {
+            background: #ff5f57;
+        }
+
+        .dot-yellow {
+            background: #febc2e;
+        }
+
+        .dot-green {
+            background: #28c840;
+        }
+
+        .terminal pre {
+            font-family: 'Space Mono', monospace;
+            font-size: 0.82rem;
+            line-height: 1.8;
+            color: #94a3b8;
+            padding: 24px;
+            overflow-x: auto;
+        }
+
+        .terminal .comment {
+            color: rgba(0, 245, 255, 0.4);
+        }
+
+        .terminal .cmd {
+            color: #e2e8f0;
+        }
+
+        .terminal .prompt {
+            color: var(--neon-cyan);
+        }
+
+        /* Workflow pipeline */
+        .pipeline-node {
+            background: rgba(0, 245, 255, 0.04);
+            border: 1px solid rgba(0, 245, 255, 0.15);
+            border-radius: 8px;
+            padding: 10px 18px;
+            font-family: 'Space Mono', monospace;
+            font-size: 0.78rem;
+            color: var(--neon-cyan);
+            white-space: nowrap;
+            position: relative;
+        }
+
+        .pipeline-node::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 8px;
+            background: radial-gradient(circle at 50% 0%, rgba(0, 245, 255, 0.06), transparent 70%);
+        }
+
+        .pipeline-arrow {
+            color: rgba(0, 245, 255, 0.4);
+            font-size: 1.2rem;
+            margin: 0 4px;
+        }
+
+        /* Table */
+        .bench-table th {
+            font-family: 'Space Mono', monospace;
+            font-size: 0.72rem;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: rgba(0, 245, 255, 0.6);
+            border-bottom: 1px solid rgba(0, 245, 255, 0.1);
+            padding: 12px 20px;
+            text-align: left;
+        }
+
+        .bench-table td {
+            padding: 14px 20px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+            font-family: 'Space Mono', monospace;
+            font-size: 0.82rem;
+            color: #94a3b8;
+        }
+
+        .bench-table tr:hover td {
+            background: rgba(0, 245, 255, 0.025);
+            color: #e2e8f0;
+        }
+
+        .bench-table .model-name {
+            color: #e2e8f0;
+            font-weight: 700;
+        }
+
+        .speed-bar {
+            display: inline-block;
+            height: 4px;
+            border-radius: 2px;
+            background: linear-gradient(90deg, var(--neon-cyan), var(--neon-purple));
+            margin-top: 6px;
+        }
+
+        /* Roadmap */
+        .roadmap-item {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 10px;
+            padding: 20px 24px;
+            transition: all 0.3s ease;
+            cursor: default;
+        }
+
+        .roadmap-item:hover {
+            border-color: rgba(139, 92, 246, 0.3);
+            background: rgba(139, 92, 246, 0.04);
+            box-shadow: 0 0 20px rgba(139, 92, 246, 0.06);
+            transform: translateX(4px);
+        }
+
+        .roadmap-check {
+            width: 20px;
+            height: 20px;
+            border: 1px solid rgba(139, 92, 246, 0.4);
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        /* Copy feedback */
+        .copy-success {
+            color: #4ade80 !important;
+        }
+
+        /* Nav */
+        nav {
+            background: rgba(6, 9, 18, 0.8);
+            backdrop-filter: blur(20px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+        }
+
+        /* Scan line animation on hero visual */
+        @keyframes scanLine {
+            0% {
+                top: 0%;
+                opacity: 0.6;
+            }
+
+            100% {
+                top: 100%;
+                opacity: 0;
+            }
+        }
+
+        .scan-line {
+            position: absolute;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, var(--neon-cyan), transparent);
+            animation: scanLine 2.5s linear infinite;
+            pointer-events: none;
+        }
+
+        /* Fade in on load */
+        @keyframes fadeUp {
+            from {
+                opacity: 0;
+                transform: translateY(24px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .fade-up {
+            animation: fadeUp 0.8s ease forwards;
+        }
+
+        .delay-1 {
+            animation-delay: 0.15s;
+            opacity: 0;
+        }
+
+        .delay-2 {
+            animation-delay: 0.3s;
+            opacity: 0;
+        }
+
+        .delay-3 {
+            animation-delay: 0.45s;
+            opacity: 0;
+        }
+
+        .delay-4 {
+            animation-delay: 0.6s;
+            opacity: 0;
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--bg-deep);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: rgba(0, 245, 255, 0.2);
+            border-radius: 3px;
+        }
+
+        /* Number counter badge */
+        .step-num {
+            font-family: 'Space Mono', monospace;
+            font-size: 0.65rem;
+            color: var(--neon-cyan);
+            opacity: 0.5;
+        }
+    </style>
+</head>
+
+<body class="relative min-h-screen">
+
+    <div class="glow-orb-1"></div>
+    <div class="glow-orb-2"></div>
+
+    <!-- NAV -->
+    <nav class="fixed top-0 left-0 right-0 z-50">
+        <div class="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-7 h-7 rounded border border-cyan-400/30 flex items-center justify-center"
+                    style="background: rgba(0,245,255,0.08);">
+                    <i data-lucide="cpu" class="w-4 h-4" style="color: var(--neon-cyan);"></i>
+                </div>
+                <span class="font-display font-bold text-white text-sm tracking-wide">Docu Agent AI</span>
+            </div>
+            <div class="hidden md:flex items-center gap-8">
+                <a href="#features" class="text-sm text-slate-400 hover:text-white transition-colors">Features</a>
+                <a href="#quickstart" class="text-sm text-slate-400 hover:text-white transition-colors">Quickstart</a>
+                <a href="#benchmarks" class="text-sm text-slate-400 hover:text-white transition-colors">Benchmarks</a>
+                <a href="#roadmap" class="text-sm text-slate-400 hover:text-white transition-colors">Roadmap</a>
+                <a href="https://github.com/mtttia/docu-agent-ai" target="_blank"
+                    class="neon-btn px-4 py-2 rounded-lg text-sm flex items-center gap-2">
+                    <i data-lucide="github" class="w-4 h-4"></i>
+                    GitHub
+                </a>
+            </div>
+        </div>
+    </nav>
+
+    <!-- HERO -->
+    <section class="relative pt-32 pb-20 px-6 z-10">
+        <div class="max-w-6xl mx-auto">
+            <div class="fade-up delay-1 text-center mb-4">
+                <span class="section-label">// open source · local ai · v1.0</span>
+            </div>
+
+            <h1 class="fade-up delay-2 font-display font-extrabold text-center leading-none mb-6"
+                style="font-size: clamp(2.4rem, 6vw, 5rem); letter-spacing: -0.02em;">
+                The Local AI Agent for<br>
+                <span style="color: var(--neon-cyan);">Intelligent PDF OCR</span><br>
+                <span class="text-slate-300">&amp; Translation.</span>
+            </h1>
+
+            <p class="fade-up delay-3 text-center text-slate-400 max-w-2xl mx-auto mb-10 leading-relaxed"
+                style="font-size: 1.05rem;">
+                A fully offline, privacy-first document intelligence pipeline. Powered by Ollama,
+                <code class="text-cyan-400/80 font-mono text-sm">glm-ocr</code>, and <code
+                    class="text-purple-400/80 font-mono text-sm">gemma4</code> —
+                your PDFs are processed entirely on your machine. No API keys. No data leaks. Just intelligence.
+            </p>
+
+            <div class="fade-up delay-4 flex flex-col sm:flex-row items-center justify-center gap-4 mb-20">
+                <a href="https://github.com/mtttia/docu-agent-ai" target="_blank"
+                    class="neon-btn-solid px-7 py-3.5 rounded-lg text-sm flex items-center gap-2.5 w-full sm:w-auto justify-center">
+                    <i data-lucide="github" class="w-4 h-4"></i>
+                    View on GitHub
+                </a>
+                <a href="#roadmap"
+                    class="neon-btn px-7 py-3.5 rounded-lg text-sm flex items-center gap-2.5 w-full sm:w-auto justify-center">
+                    <i data-lucide="map" class="w-4 h-4"></i>
+                    Explore Roadmap
+                </a>
+            </div>
+
+            <!-- Pipeline Visual -->
+            <div class="fade-up delay-4 glass-card rounded-2xl p-6 md:p-10 relative overflow-hidden">
+                <div class="scan-line"></div>
+                <div class="step-num mb-4">// AGENT WORKFLOW</div>
+                <div class="flex flex-wrap items-center justify-center gap-3 md:gap-4">
+                    <div class="pipeline-node">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                            PDF Input
+                        </div>
+                    </div>
+                    <span class="pipeline-arrow">→</span>
+                    <div class="pipeline-node">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="scan-text" class="w-3.5 h-3.5"></i>
+                            OCR · glm-ocr
+                        </div>
+                    </div>
+                    <span class="pipeline-arrow">→</span>
+                    <div class="pipeline-node">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="languages" class="w-3.5 h-3.5"></i>
+                            Translate · gemma4
+                        </div>
+                    </div>
+                    <span class="pipeline-arrow">→</span>
+                    <div class="pipeline-node" style="border-color: rgba(139,92,246,0.3); color: #a78bfa;">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="file-code" class="w-3.5 h-3.5"></i>
+                            Markdown Output
+                        </div>
+                    </div>
+                </div>
+                <div class="mt-8 grid grid-cols-3 gap-4 text-center">
+                    <div>
+                        <div class="font-mono text-2xl font-bold neon-text">100%</div>
+                        <div class="text-xs text-slate-500 mt-1 font-mono">Offline Execution</div>
+                    </div>
+                    <div
+                        style="border-left: 1px solid rgba(255,255,255,0.05); border-right: 1px solid rgba(255,255,255,0.05);">
+                        <div class="font-mono text-2xl font-bold neon-text">0</div>
+                        <div class="text-xs text-slate-500 mt-1 font-mono">API Keys Required</div>
+                    </div>
+                    <div>
+                        <div class="font-mono text-2xl font-bold" style="color: #a78bfa;">∞</div>
+                        <div class="text-xs text-slate-500 mt-1 font-mono">Documents Processed</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- FEATURES -->
+    <section id="features" class="relative py-20 px-6 z-10">
+        <div class="max-w-6xl mx-auto">
+            <div class="text-center mb-14">
+                <div class="section-label mb-3">// core capabilities</div>
+                <h2 class="font-display font-bold text-3xl md:text-4xl text-white">Built Different. Built Local.</h2>
+            </div>
+
+            <div class="grid md:grid-cols-3 gap-6">
+
+                <!-- Card 1 -->
+                <div class="glass-card rounded-2xl p-8">
+                    <div class="w-12 h-12 rounded-xl flex items-center justify-center mb-6"
+                        style="background: rgba(0,245,255,0.07); border: 1px solid rgba(0,245,255,0.15);">
+                        <i data-lucide="shield-check" class="w-5 h-5" style="color: var(--neon-cyan);"></i>
+                    </div>
+                    <h3 class="font-display font-bold text-xl text-white mb-3">Local &amp; Private</h3>
+                    <p class="text-slate-400 text-sm leading-relaxed">
+                        Powered entirely by Ollama, the entire processing stack runs on your own hardware.
+                        No cloud calls, no telemetry, no compromise. Confidential documents stay confidential.
+                    </p>
+                    <div class="mt-6 flex flex-wrap gap-2">
+                        <span class="text-xs font-mono px-2.5 py-1 rounded"
+                            style="background: rgba(0,245,255,0.06); color: rgba(0,245,255,0.7); border: 1px solid rgba(0,245,255,0.12);">Ollama</span>
+                        <span class="text-xs font-mono px-2.5 py-1 rounded"
+                            style="background: rgba(0,245,255,0.06); color: rgba(0,245,255,0.7); border: 1px solid rgba(0,245,255,0.12);">Air-gapped</span>
+                        <span class="text-xs font-mono px-2.5 py-1 rounded"
+                            style="background: rgba(0,245,255,0.06); color: rgba(0,245,255,0.7); border: 1px solid rgba(0,245,255,0.12);">Zero
+                            Egress</span>
+                    </div>
+                </div>
+
+                <!-- Card 2 -->
+                <div class="glass-card rounded-2xl p-8">
+                    <div class="w-12 h-12 rounded-xl flex items-center justify-center mb-6"
+                        style="background: rgba(0,245,255,0.07); border: 1px solid rgba(0,245,255,0.15);">
+                        <i data-lucide="scan-text" class="w-5 h-5" style="color: var(--neon-cyan);"></i>
+                    </div>
+                    <h3 class="font-display font-bold text-xl text-white mb-3">Agentic OCR</h3>
+                    <p class="text-slate-400 text-sm leading-relaxed">
+                        Leverages <code class="text-cyan-400/80 text-xs font-mono">glm-ocr</code>, a specialized
+                        vision-language model, to extract dense structured text from scanned pages with exceptional
+                        fidelity — including tables, footnotes, and mixed-layout documents.
+                    </p>
+                    <div class="mt-6 flex flex-wrap gap-2">
+                        <span class="text-xs font-mono px-2.5 py-1 rounded"
+                            style="background: rgba(0,245,255,0.06); color: rgba(0,245,255,0.7); border: 1px solid rgba(0,245,255,0.12);">glm-ocr</span>
+                        <span class="text-xs font-mono px-2.5 py-1 rounded"
+                            style="background: rgba(0,245,255,0.06); color: rgba(0,245,255,0.7); border: 1px solid rgba(0,245,255,0.12);">Vision
+                            LLM</span>
+                        <span class="text-xs font-mono px-2.5 py-1 rounded"
+                            style="background: rgba(0,245,255,0.06); color: rgba(0,245,255,0.7); border: 1px solid rgba(0,245,255,0.12);">Dense
+                            Text</span>
+                    </div>
+                </div>
+
+                <!-- Card 3 -->
+                <div class="glass-card rounded-2xl p-8">
+                    <div class="w-12 h-12 rounded-xl flex items-center justify-center mb-6"
+                        style="background: rgba(139,92,246,0.08); border: 1px solid rgba(139,92,246,0.2);">
+                        <i data-lucide="languages" class="w-5 h-5" style="color: #a78bfa;"></i>
+                    </div>
+                    <h3 class="font-display font-bold text-xl text-white mb-3">Context-Aware Translation</h3>
+                    <p class="text-slate-400 text-sm leading-relaxed">
+                        Translation is handled by <code class="text-purple-400/80 text-xs font-mono">gemma4</code>
+                        variants that understand document context, preserving structure, terminology, and tone across
+                        multi-page technical documents. Not just word-swapping — semantic translation.
+                    </p>
+                    <div class="mt-6 flex flex-wrap gap-2">
+                        <span class="text-xs font-mono px-2.5 py-1 rounded"
+                            style="background: rgba(139,92,246,0.07); color: rgba(167,139,250,0.8); border: 1px solid rgba(139,92,246,0.15);">gemma4:e2b</span>
+                        <span class="text-xs font-mono px-2.5 py-1 rounded"
+                            style="background: rgba(139,92,246,0.07); color: rgba(167,139,250,0.8); border: 1px solid rgba(139,92,246,0.15);">gemma4:e4b</span>
+                        <span class="text-xs font-mono px-2.5 py-1 rounded"
+                            style="background: rgba(139,92,246,0.07); color: rgba(167,139,250,0.8); border: 1px solid rgba(139,92,246,0.15);">Multilingual</span>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </section>
+
+    <!-- QUICK START -->
+    <section id="quickstart" class="relative py-20 px-6 z-10">
+        <div class="max-w-4xl mx-auto">
+            <div class="text-center mb-14">
+                <div class="section-label mb-3">// get running in minutes</div>
+                <h2 class="font-display font-bold text-3xl md:text-4xl text-white">Zero Config. Zero Cloud.</h2>
+                <p class="text-slate-400 mt-3 max-w-xl mx-auto text-sm">Clone the repo, open the notebook, and your
+                    local AI document pipeline is live.</p>
+            </div>
+
+            <div class="terminal">
+                <div class="terminal-header">
+                    <div class="dot dot-red"></div>
+                    <div class="dot dot-yellow"></div>
+                    <div class="dot dot-green"></div>
+                    <span class="ml-3 text-xs font-mono text-slate-500">bash — Docu Agent AI</span>
+                    <button id="copyBtn" onclick="copyCode()"
+                        class="ml-auto flex items-center gap-1.5 text-xs font-mono text-slate-500 hover:text-cyan-400 transition-colors px-3 py-1 rounded border border-slate-700 hover:border-cyan-400/40">
+                        <i data-lucide="copy" class="w-3.5 h-3.5" id="copyIcon"></i>
+                        <span id="copyLabel">Copy</span>
+                    </button>
+                </div>
+                <pre id="codeBlock"><span class="comment"># 1. Clone the repository</span>
+<span class="prompt">$</span> <span class="cmd">git clone https://github.com/mtttia/docu-agent-ai.git</span>
+<span class="prompt">$</span> <span class="cmd">cd docu-agent-ai</span>
+
+<span class="comment"># 2. Pull the required Ollama models</span>
+<span class="prompt">$</span> <span class="cmd">ollama pull glm-ocr</span>
+<span class="prompt">$</span> <span class="cmd">ollama pull gemma4:e2b</span>
+
+<span class="comment"># 3. Open in VS Code or Jupyter and run!</span>
+<span class="prompt">$</span> <span class="cmd">code doc-processing.ipynb</span>
+
+<span class="comment"># Select your local Python kernel, install deps, and execute all cells.</span>
+<span class="comment"># Your documents are processed entirely offline.</span></pre>
+            </div>
+
+            <div class="mt-6 grid grid-cols-3 gap-4 text-center">
+                <div class="glass-card rounded-xl p-4">
+                    <i data-lucide="git-branch" class="w-5 h-5 mx-auto mb-2" style="color: rgba(0,245,255,0.6);"></i>
+                    <div class="text-xs font-mono text-slate-400">Clone</div>
+                </div>
+                <div class="glass-card rounded-xl p-4">
+                    <i data-lucide="book-open" class="w-5 h-5 mx-auto mb-2" style="color: rgba(0,245,255,0.6);"></i>
+                    <div class="text-xs font-mono text-slate-400">Open Notebook</div>
+                </div>
+                <div class="glass-card rounded-xl p-4">
+                    <i data-lucide="play-circle" class="w-5 h-5 mx-auto mb-2" style="color: rgba(0,245,255,0.6);"></i>
+                    <div class="text-xs font-mono text-slate-400">Run All Cells</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- BENCHMARKS -->
+    <section id="benchmarks" class="relative py-20 px-6 z-10">
+        <div class="max-w-4xl mx-auto">
+            <div class="text-center mb-14">
+                <div class="section-label mb-3">// performance</div>
+                <h2 class="font-display font-bold text-3xl md:text-4xl text-white">Speed Benchmarks.</h2>
+                <p class="text-slate-400 mt-3 text-sm max-w-lg mx-auto">Real-world performance measured on customer
+                    hardware.
+                    Results reflect production conditions on consumer hardware.</p>
+            </div>
+
+            <div class="glass-card rounded-2xl overflow-hidden">
+                <table class="bench-table w-full">
+                    <thead>
+                        <tr>
+                            <th>Task</th>
+                            <th>Model</th>
+                            <th>Hardware</th>
+                            <th>Speed</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>
+                                <div class="flex items-center gap-2">
+                                    <i data-lucide="scan-text" class="w-4 h-4" style="color: var(--neon-cyan);"></i>
+                                    <span>OCR Extraction</span>
+                                </div>
+                            </td>
+                            <td><span class="model-name">glm-ocr</span></td>
+                            <td><span class="font-mono text-xs text-slate-500">Apple M4</span></td>
+                            <td>
+                                <div class="font-mono">~20s / page</div>
+                                <div class="speed-bar" style="width: 45%;"></div>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <div class="flex items-center gap-2">
+                                    <i data-lucide="languages" class="w-4 h-4" style="color: #a78bfa;"></i>
+                                    <span>Translation</span>
+                                </div>
+                            </td>
+                            <td><span class="model-name">gemma4:e2b</span></td>
+                            <td><span class="font-mono text-xs text-slate-500">Apple M4</span></td>
+                            <td>
+                                <div class="font-mono">~30s / page</div>
+                                <div class="speed-bar"
+                                    style="width: 65%; background: linear-gradient(90deg, #a78bfa, #818cf8);"></div>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <div class="flex items-center gap-2">
+                                    <i data-lucide="languages" class="w-4 h-4" style="color: #a78bfa;"></i>
+                                    <span>Translation <span class="text-xs text-slate-600">(quality+)</span></span>
+                                </div>
+                            </td>
+                            <td><span class="model-name">gemma4:e4b</span></td>
+                            <td><span class="font-mono text-xs text-slate-500">Apple M4</span></td>
+                            <td>
+                                <div class="font-mono">~90s / page</div>
+                                <div class="speed-bar"
+                                    style="width: 95%; background: linear-gradient(90deg, #a78bfa, #818cf8);"></div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="px-6 py-4 border-t" style="border-color: rgba(255,255,255,0.04);">
+                    <p class="text-xs font-mono text-slate-600">
+                        * Benchmarks based on fully dense, single-column text pages (~500 words/page). Multi-column
+                        layouts and scanned images may vary.
+                    </p>
+                </div>
+            </div>
+
+            <div class="mt-6 glass-card rounded-xl p-5 flex items-start gap-4">
+                <i data-lucide="info" class="w-4 h-4 mt-0.5 flex-shrink-0"
+                    style="color: var(--neon-cyan); opacity: 0.6;"></i>
+                <p class="text-xs text-slate-500 font-mono leading-relaxed">
+                    Choose <span class="text-cyan-400/70">gemma4:e2b</span> for speed-critical batch workflows. Use
+                    <span class="text-purple-400/70">gemma4:e4b</span> when translation quality and faithfulness to
+                    specialized terminology are paramount.
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ROADMAP -->
+    <section id="roadmap" class="relative py-20 px-6 z-10">
+        <div class="max-w-4xl mx-auto">
+            <div class="text-center mb-14">
+                <div class="section-label mb-3">// what's coming</div>
+                <h2 class="font-display font-bold text-3xl md:text-4xl text-white">The Roadmap.</h2>
+                <p class="text-slate-400 mt-3 text-sm max-w-lg mx-auto">This project is actively evolving. Here's what's
+                    being built next for the community.</p>
+            </div>
+
+            <div class="space-y-4">
+
+                <div class="roadmap-item flex items-start gap-5">
+                    <div class="roadmap-check mt-0.5">
+                        <span class="text-purple-400/40 text-xs">○</span>
+                    </div>
+                    <div class="flex-1">
+                        <div class="flex items-center gap-3 mb-1">
+                            <i data-lucide="terminal" class="w-4 h-4 text-slate-400"></i>
+                            <h4 class="font-display font-semibold text-white text-sm">Command Line Interface (CLI)</h4>
+                            <span class="text-xs font-mono px-2 py-0.5 rounded"
+                                style="background: rgba(139,92,246,0.08); color: rgba(167,139,250,0.6); border: 1px solid rgba(139,92,246,0.15);">planned</span>
+                        </div>
+                        <p class="text-slate-500 text-sm leading-relaxed pl-0">A fully scriptable terminal application
+                            for headless, automated document processing at scale — no GUI required.</p>
+                    </div>
+                </div>
+
+                <div class="roadmap-item flex items-start gap-5">
+                    <div class="roadmap-check mt-0.5">
+                        <span class="text-purple-400/40 text-xs">○</span>
+                    </div>
+                    <div class="flex-1">
+                        <div class="flex items-center gap-3 mb-1">
+                            <i data-lucide="link" class="w-4 h-4 text-slate-400"></i>
+                            <h4 class="font-display font-semibold text-white text-sm">Production-Ready Frameworks</h4>
+                            <span class="text-xs font-mono px-2 py-0.5 rounded"
+                                style="background: rgba(139,92,246,0.08); color: rgba(167,139,250,0.6); border: 1px solid rgba(139,92,246,0.15);">planned</span>
+                        </div>
+                        <p class="text-slate-500 text-sm leading-relaxed">Migrating orchestration to <code
+                                class="text-cyan-400/60 text-xs font-mono">LangChain</code> for robust agent
+                            management, retries, and observability.</p>
+                    </div>
+                </div>
+
+                <div class="roadmap-item flex items-start gap-5">
+                    <div class="roadmap-check mt-0.5">
+                        <span class="text-purple-400/40 text-xs">○</span>
+                    </div>
+                    <div class="flex-1">
+                        <div class="flex items-center gap-3 mb-1">
+                            <i data-lucide="file-search" class="w-4 h-4 text-slate-400"></i>
+                            <h4 class="font-display font-semibold text-white text-sm">Document Summarization</h4>
+                            <span class="text-xs font-mono px-2 py-0.5 rounded"
+                                style="background: rgba(139,92,246,0.08); color: rgba(167,139,250,0.6); border: 1px solid rgba(139,92,246,0.15);">in
+                                research</span>
+                        </div>
+                        <p class="text-slate-500 text-sm leading-relaxed">Automatic generation of executive summaries,
+                            key takeaways, and structured abstracts from full-length documents post-translation.</p>
+                    </div>
+                </div>
+
+                <div class="roadmap-item flex items-start gap-5">
+                    <div class="roadmap-check mt-0.5">
+                        <span class="text-purple-400/40 text-xs">○</span>
+                    </div>
+                    <div class="flex-1">
+                        <div class="flex items-center gap-3 mb-1">
+                            <i data-lucide="network" class="w-4 h-4 text-slate-400"></i>
+                            <h4 class="font-display font-semibold text-white text-sm">Advanced Visual Export Schemes
+                            </h4>
+                            <span class="text-xs font-mono px-2 py-0.5 rounded"
+                                style="background: rgba(139,92,246,0.08); color: rgba(167,139,250,0.6); border: 1px solid rgba(139,92,246,0.15);">exploring</span>
+                        </div>
+                        <p class="text-slate-500 text-sm leading-relaxed">Exporting structured markdown into visual
+                            mind-maps, flowcharts, and knowledge graphs — transforming raw text into navigable
+                            intelligence.</p>
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="mt-10 glass-card rounded-xl p-6 text-center">
+                <p class="text-slate-400 text-sm mb-4">Have an idea? Open an issue or contribute to the project.</p>
+                <a href="https://github.com/mtttia/docu-agent-ai/issues" target="_blank"
+                    class="neon-btn px-6 py-2.5 rounded-lg text-sm inline-flex items-center gap-2">
+                    <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                    Suggest a Feature
+                </a>
+            </div>
+        </div>
+    </section>
+
+    <!-- FOOTER -->
+    <footer class="relative z-10 border-t" style="border-color: rgba(255,255,255,0.04);">
+        <div class="max-w-6xl mx-auto px-6 py-10 flex flex-col md:flex-row items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-6 h-6 rounded border border-cyan-400/20 flex items-center justify-center"
+                    style="background: rgba(0,245,255,0.05);">
+                    <i data-lucide="cpu" class="w-3.5 h-3.5" style="color: var(--neon-cyan); opacity: 0.7;"></i>
+                </div>
+                <span class="font-mono text-xs text-slate-600">Docu Agent AI · © 2025</span>
+            </div>
+            <span class="font-mono text-xs text-slate-600">Built for the open-source community.</span>
+            <a href="https://github.com/mtttia/docu-agent-ai" target="_blank"
+                class="flex items-center gap-2 font-mono text-xs text-slate-500 hover:text-cyan-400 transition-colors">
+                <i data-lucide="github" class="w-4 h-4"></i>
+                View on GitHub
+            </a>
+        </div>
+    </footer>
+
+    <script>
+        // Init Lucide icons
+        lucide.createIcons();
+
+        // Copy code
+        function copyCode()
+        {
+            const raw = `# 1. Clone the repository
+git clone https://github.com/mtttia/docu-agent-ai.git
+cd docu-agent-ai
+
+# 2. Pull the required Ollama models
+ollama pull glm-ocr
+ollama pull gemma4:e2b
+
+# 3. Open in VS Code or Jupyter and run!
+code doc-processing.ipynb
+
+# Select your local Python kernel, install deps, and execute all cells.
+# Your documents are processed entirely offline.`;
+
+            navigator.clipboard.writeText(raw).then(() =>
+            {
+                const btn = document.getElementById('copyBtn');
+                const label = document.getElementById('copyLabel');
+                label.textContent = 'Copied!';
+                btn.classList.add('copy-success');
+                btn.style.borderColor = 'rgba(74,222,128,0.4)';
+                setTimeout(() =>
+                {
+                    label.textContent = 'Copy';
+                    btn.classList.remove('copy-success');
+                    btn.style.borderColor = '';
+                    lucide.createIcons();
+                }, 2000);
+            });
+        }
+
+        // Intersection observer for scroll animations
+        const observer = new IntersectionObserver((entries) =>
+        {
+            entries.forEach(e =>
+            {
+                if (e.isIntersecting)
+                {
+                    e.target.style.opacity = '1';
+                    e.target.style.transform = 'translateY(0)';
+                }
+            });
+        }, { threshold: 0.1 });
+
+        document.querySelectorAll('.glass-card, .roadmap-item').forEach(el =>
+        {
+            el.style.transition = 'opacity 0.6s ease, transform 0.6s ease';
+            el.style.opacity = '0';
+            el.style.transform = 'translateY(16px)';
+            observer.observe(el);
+        });
+    </script>
+</body>
+
+</html>
